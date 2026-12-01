@@ -2,6 +2,11 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, mpsc};
+use std::env;
+
+mod path_explorer;
+use path_explorer::get_all_html;
+
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 struct Worker {
@@ -87,19 +92,6 @@ struct HttpResponse {
 }
 
 impl HttpResponse {
-    //НЕ НУЖНЫЙ МЕТОД(?)
-    fn serialize(&self) -> String {
-        let mut response = format!("HTTP/1.1 {} {}\r\n", self.status_code, self.reason);
-        let body_len = self.body.len();
-        response.push_str(&format!("{}: {}\r\n", "Content-Length", body_len));
-        for (key, value) in &self.headers {
-            response.push_str(&format!("{}: {}\r\n", key, value));
-        }
-        response.push_str("\r\n");
-        response.push_str(&self.body);
-
-        response
-    }
     fn serialize_headers(&self) -> String{
         let mut response = format!("HTTP/1.1 {} {}\r\n", self.status_code, self.reason);
         let body_len = self.body.len();
@@ -124,6 +116,7 @@ enum HttpMethod {
     Get,
     Post,
     Head,
+    Options,
 }
 impl FromStr for HttpMethod {
     type Err = ();
@@ -134,6 +127,8 @@ impl FromStr for HttpMethod {
             Ok(HttpMethod::Post)
         } else if s == "HEAD" {
             Ok(HttpMethod::Head)
+        }else if s=="OPTIONS"{
+            Ok(HttpMethod::Options)
         }else {
             Err(())
         }
@@ -145,6 +140,15 @@ impl Router {
     fn route(request: &HttpRequest) -> HttpResponse {
         match request.path.as_str() {
             "/" => match &request.method {
+                HttpMethod::Options => HttpResponse { 
+                    status_code: 204, 
+                    reason: "No Content".to_string(), 
+                    headers: vec![(
+                        "Allow".to_string(),
+                        "GET, HEAD, OPTIONS".to_string(),
+                    )], 
+                    body: "".to_string() 
+                },
                 HttpMethod::Get | HttpMethod::Head => HttpResponse {
                     status_code: 200,
                     reason: "OK".to_string(),
@@ -165,6 +169,15 @@ impl Router {
                 },
             },
             "/hello" => match &request.method {
+                HttpMethod::Options => HttpResponse { 
+                    status_code: 204, 
+                    reason: "No Content".to_string(), 
+                    headers: vec![(
+                        "Allow".to_string(),
+                        "GET, HEAD, OPTIONS".to_string(),
+                    )], 
+                    body: "".to_string() 
+                },
                 HttpMethod::Get | HttpMethod::Head => HttpResponse {
                     status_code: 200,
                     reason: "OK".to_string(),
@@ -366,8 +379,13 @@ fn handle_connection(mut stream: TcpStream) {
     }
 }
 fn main() {
-    let listener = TcpListener::bind("127.0.0.1:8888").expect("Failed to bind address");
-    println!("Server listened");
+     let files = get_all_html("/Users/nikitashilnikov/code/HTTP/www-data").unwrap();
+    println!("{:?}", files);
+    let args: Vec<String> = env::args().collect();
+    let port = &args[1].to_string();
+    println!("{:?}", port);
+    let listener = TcpListener::bind(format!("127.0.0.1:{}", port)).expect("Failed to bind address");
+    println!("Server listened on {}", port);
     let pool = ThreadPool::new(8);
     loop {
         let (stream, address) = listener.accept().expect("Failed to accept");
